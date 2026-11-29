@@ -2,7 +2,7 @@
    Erotic Lencería — js/api.js
    ============================================ */
 
-const API_BASE_URL = window.API_BASE_URL || 'http://127.0.0.1:8000';
+const API_BASE_URL = window.API_BASE_URL || 'https://erotic-store.onrender.com';
 const ADMIN_TOKEN_KEY = 'erotic_admin_token_v1';
 
 function getAdminToken() {
