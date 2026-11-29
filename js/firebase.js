@@ -24,7 +24,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-window.subscribeOutOfStock = function subscribeOutOfStock(callback) {
+window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(callback) {
   const stockDocRef = doc(db, 'inventario', 'agotados');
   onSnapshot(
     stockDocRef,
@@ -34,12 +34,12 @@ window.subscribeOutOfStock = function subscribeOutOfStock(callback) {
       callback(refs);
     },
     (err) => {
-      console.error('Error leyendo inventario agotado:', err);
+      console.error('Error leyendo inventario agotado en Firebase:', err);
     }
   );
 };
 
-window.setProductOutOfStock = async function setProductOutOfStock(ref, isOutOfStock) {
+window.__firebaseSetProductOutOfStock = async function __firebaseSetProductOutOfStock(ref, isOutOfStock) {
   const stockDocRef = doc(db, 'inventario', 'agotados');
   await setDoc(
     stockDocRef,
@@ -52,7 +52,7 @@ window.setProductOutOfStock = async function setProductOutOfStock(ref, isOutOfSt
   return true;
 };
 
-window.logOrderToFirebase = async function logOrderToFirebase(orderData) {
+window.__firebaseLogOrder = async function __firebaseLogOrder(orderData) {
   try {
     await addDoc(collection(db, 'pedidos'), {
       items: orderData.items.map((i) => ({
@@ -81,7 +81,8 @@ window.logContactToFirebase = async function logContactToFirebase(contactData) {
     console.warn('No se pudo guardar la consulta en Firestore:', err);
   }
 };
-window.subscribeSeasonCatalog = function subscribeSeasonCatalog(callback) {
+
+window.__firebaseSubscribeSeasonCatalog = function __firebaseSubscribeSeasonCatalog(callback) {
   const seasonDocRef = doc(db, 'inventario', 'temporada');
   onSnapshot(
     seasonDocRef,
@@ -93,12 +94,12 @@ window.subscribeSeasonCatalog = function subscribeSeasonCatalog(callback) {
       });
     },
     (err) => {
-      console.error('Error leyendo catálogo de temporada:', err);
+      console.error('Error leyendo catálogo de temporada en Firebase:', err);
     }
   );
 };
 
-window.saveSeasonCatalog = async function saveSeasonCatalog(seasonData) {
+window.__firebaseSaveSeasonCatalog = async function __firebaseSaveSeasonCatalog(seasonData) {
   const seasonDocRef = doc(db, 'inventario', 'temporada');
   await setDoc(
     seasonDocRef,
