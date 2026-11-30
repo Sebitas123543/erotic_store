@@ -6,8 +6,10 @@ const CART_STORAGE_KEY = 'erotic_lenceria_cart_v2';
 const WHATSAPP_NUMBER = '573143160278';
 
 let cartState = [];
+let shippingZoneChecked = false;
 
 document.addEventListener('DOMContentLoaded', () => {
+  document.body.style.overflow = '';
   initCart();
 });
 
@@ -22,6 +24,14 @@ function initCart() {
   const grid = document.getElementById('catalogGrid');
 
   if (!fab || !document.getElementById('cartDrawer')) return;
+
+  if (deliverySelect && !deliverySelect.dataset.boundShipping) {
+    deliverySelect.dataset.boundShipping = '1';
+    deliverySelect.addEventListener('change', () => {
+      deliverySelect.dataset.userEdited = '1';
+      updateWhatsAppLink();
+    });
+  }
 
   cartState = loadCart();
   renderCart();
@@ -49,7 +59,6 @@ function initCart() {
     renderCart();
   });
 
-  deliverySelect?.addEventListener('change', updateWhatsAppLink);
   noteInput?.addEventListener('input', updateWhatsAppLink);
 
   sendLink?.addEventListener('click', () => {
@@ -66,6 +75,10 @@ function initCart() {
 
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeCart();
+  });
+
+  window.addEventListener('pagehide', () => {
+    document.body.style.overflow = '';
   });
 }
 
@@ -90,6 +103,117 @@ function parseCOPValue(priceStr) {
 
 function formatCOPNumber(value) {
   return '$' + Number(value || 0).toLocaleString('es-CO');
+}
+
+function normalizeLocationText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
+function isMadridCundinamarca(city = '', region = '') {
+  const cleanCity = normalizeLocationText(city);
+  const cleanRegion = normalizeLocationText(region);
+  const combined = `${cleanCity} ${cleanRegion}`;
+
+  const matchesMadrid =
+    cleanCity === 'madrid' ||
+    cleanCity.startsWith('madrid ') ||
+    combined.includes('madrid cundinamarca');
+
+  const matchesCundinamarca =
+    cleanRegion.includes('cundinamarca') || combined.includes('cundinamarca');
+
+  return matchesMadrid && matchesCundinamarca;
+}
+
+function applyShippingByLocation(isLocalMadrid, cityLabel = '') {
+  const select = document.getElementById('cartDeliveryType');
+  const hint = document.getElementById('cartDeliveryHint');
+  if (!select) return;
+
+  if (select.dataset.userEdited === '1') {
+    updateWhatsAppLink();
+    return;
+  }
+
+  if (isLocalMadrid) {
+    select.value = 'Domicilio / entrega local';
+    if (hint) {
+      hint.textContent = 'Ubicación detectada en Madrid, Cundinamarca: envío local disponible.';
+      hint.hidden = false;
+    }
+  } else {
+    select.value = 'Envío nacional discreto';
+    if (hint) {
+      hint.textContent = cityLabel
+        ? `Ubicación detectada (${cityLabel}): aplica envío nacional discreto.`
+        : 'Aplica envío nacional discreto.';
+      hint.hidden = false;
+    }
+  }
+
+  updateWhatsAppLink();
+}
+
+async function detectUserShippingZone() {
+  const select = document.getElementById('cartDeliveryType');
+  if (!select || select.dataset.userEdited === '1' || shippingZoneChecked) return;
+  shippingZoneChecked = true;
+
+  // 1. Geolocalización del navegador + reverse geocoding con Nominatim
+  if (navigator.geolocation) {
+    try {
+      const pos = await new Promise((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: false,
+          timeout: 4500,
+          maximumAge: 600000,
+        });
+      });
+
+      const { latitude, longitude } = pos.coords;
+      const geoRes = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`,
+        { headers: { Accept: 'application/json' } }
+      );
+
+      if (geoRes.ok) {
+        const geoData = await geoRes.json();
+        const addr = geoData.address || {};
+        const city = addr.city || addr.town || addr.village || addr.municipality || '';
+        const region = addr.state || addr.region || '';
+        applyShippingByLocation(
+          isMadridCundinamarca(city, region),
+          [city, region].filter(Boolean).join(', ')
+        );
+        return;
+      }
+    } catch {
+      // Si el usuario deniega el permiso o tarda, pasamos al respaldo por IP
+    }
+  }
+
+  // 2. Respaldo por IP
+  try {
+    const ipRes = await fetch('https://ipapi.co/json/');
+    if (ipRes.ok) {
+      const ipData = await ipRes.json();
+      const city = ipData.city || '';
+      const region = ipData.region || '';
+      applyShippingByLocation(
+        isMadridCundinamarca(city, region),
+        [city, region].filter(Boolean).join(', ')
+      );
+      return;
+    }
+  } catch {
+    // Fallback por defecto a envío nacional
+  }
+
+  applyShippingByLocation(false, '');
 }
 
 window.addToCartByRef = function addToCartByRef(ref) {
@@ -144,6 +268,7 @@ function openCart() {
   drawer.setAttribute('aria-hidden', 'false');
   backdrop.hidden = false;
   document.body.style.overflow = 'hidden';
+  detectUserShippingZone();
 }
 
 function closeCart() {
@@ -238,4 +363,4 @@ function updateWhatsAppLink() {
 
   lines.push(`Subtotal estimado: ${formatCOPNumber(subtotal)}`);
   link.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
-}
+} 

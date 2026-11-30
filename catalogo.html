@@ -350,6 +350,7 @@
               Consultar disponibilidad
             </option>
           </select>
+          <small class="cart-delivery-hint" id="cartDeliveryHint" hidden></small>
         </div>
 
         <div class="cart-drawer__total-row">
@@ -403,24 +404,28 @@
       >
         ×
       </button>
-      <p class="admin-modal__kicker">Control de inventario</p>
+      <div class="admin-modal__badge" id="adminModalBadge">Acceso restringido</div>
+      <p class="admin-modal__kicker">Panel de control</p>
       <h3 id="adminModalTitle">Modo Administrador</h3>
       <p class="admin-modal__desc">
-        Ingresa la clave para marcar o habilitar productos agotados en tiempo real.
+        Gestiona disponibilidad de referencias y colecciones de temporada en tiempo real.
       </p>
       <form id="adminLoginForm" class="admin-modal__form">
+        <label for="adminPassInput" class="admin-modal__label">Clave de acceso</label>
         <input
           type="password"
           id="adminPassInput"
-          class="cart-input"
-          placeholder="Contraseña"
+          class="admin-input"
+          placeholder="Ingresa tu contraseña"
           autocomplete="off"
           required
         />
         <p class="admin-modal__error" id="adminPassError" hidden>
-          Contraseña incorrecta.
+          Contraseña incorrecta. Intenta de nuevo.
         </p>
-        <button type="submit" class="btn btn-primary">Activar edición</button>
+        <button type="submit" class="btn btn-primary admin-modal__submit">
+          Activar edición
+        </button>
       </form>
       <button
         type="button"
@@ -502,7 +507,7 @@
         </div>
 
         <div class="season-field">
-          <label for="spImg">Imagen (ruta local o URL)</label>
+          <label for="spImg">Imagen (URL o ruta local)</label>
           <input
             type="text"
             id="spImg"
@@ -511,9 +516,41 @@
           />
         </div>
 
+        <div class="season-field">
+          <label for="spImgFile">O subir imagen desde tu dispositivo</label>
+          <div class="season-file-row">
+            <input
+              type="file"
+              id="spImgFile"
+              class="season-file-input"
+              accept="image/*"
+            />
+            <button
+              type="button"
+              class="season-file-clear"
+              id="spImgClearBtn"
+              hidden
+            >
+              Quitar archivo
+            </button>
+          </div>
+          <small class="season-file-name" id="spImgFileName">
+            Formatos JPG, PNG, WEBP o GIF (se optimiza automáticamente si pesa mucho).
+          </small>
+        </div>
+
+        <div class="season-preview" id="spImgPreviewBox" hidden>
+          <img id="spImgPreview" src="" alt="Vista previa de imagen" />
+          <span id="spImgPreviewLabel">Vista previa</span>
+        </div>
+
         <div class="season-modal__actions">
-          <button type="submit" class="btn btn-primary">Publicar tarjeta</button>
-          <button type="button" class="btn btn-ghost" id="cancelSeasonModalBtn">Cancelar</button>
+          <button type="submit" class="btn btn-primary" id="spSubmitBtn">
+            Publicar tarjeta
+          </button>
+          <button type="button" class="btn btn-ghost" id="cancelSeasonModalBtn">
+            Cancelar
+          </button>
         </div>
       </form>
     </div>

@@ -442,15 +442,20 @@ body.is-admin-mode .admin-trigger {
   background: rgba(0, 0, 0, 0.76);
   backdrop-filter: blur(4px);
 }
+/* Modal de admin mejorado */
 .admin-modal {
   position: fixed;
   top: 50%;
   left: 50%;
   z-index: 90;
-  width: min(360px, calc(100vw - 2rem));
-  padding: 1.75rem 1.5rem;
-  background: var(--carbon-soft);
+  width: min(390px, calc(100vw - 2rem));
+  padding: 2rem 1.65rem 1.75rem;
+  background:
+    radial-gradient(circle at top right, rgba(255, 42, 133, 0.14), transparent 55%),
+    linear-gradient(175deg, rgba(44, 10, 26, 0.94), var(--carbon-soft) 48%);
   border: 1px solid rgba(212, 175, 55, 0.45);
+  border-radius: var(--radius);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(212, 175, 55, 0.12);
   transform: translate(-50%, -46%) scale(0.97);
   opacity: 0;
   pointer-events: none;
@@ -461,46 +466,85 @@ body.is-admin-mode .admin-trigger {
   pointer-events: auto;
   transform: translate(-50%, -50%) scale(1);
 }
-.admin-modal__close {
-  position: absolute;
-  top: 0.65rem;
-  right: 0.8rem;
-  font-size: 1.4rem;
-  color: var(--marfil-dim);
-  cursor: pointer;
-}
-.admin-modal__kicker {
-  font-size: 0.72rem;
-  letter-spacing: 0.14em;
+.admin-modal__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.24rem 0.65rem;
+  margin-bottom: 0.65rem;
+  border-radius: 100px;
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--dorado);
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.35);
 }
-.admin-modal h3 {
-  font-size: 1.5rem;
-  margin: 0.2rem 0 0.5rem;
+.admin-modal__badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dorado);
 }
-.admin-modal__desc {
-  font-size: 0.88rem;
+body.is-admin-mode .admin-modal__badge {
+  color: var(--carbon);
+  background: var(--dorado);
+}
+body.is-admin-mode .admin-modal__badge::before {
+  background: var(--carbon);
+}
+.admin-modal__label {
+  display: block;
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
   color: var(--marfil-dim);
-  margin-bottom: 1rem;
+  margin-bottom: -0.35rem;
 }
-.admin-modal__form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+.admin-input {
+  width: 100%;
+  padding: 0.7rem 0.9rem;
+  background: rgba(18, 18, 18, 0.88);
+  border: 1px solid rgba(212, 175, 55, 0.32);
+  border-radius: var(--radius);
+  color: var(--marfil);
+  font-family: var(--font-sans);
+  font-size: 0.92rem;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-.admin-modal__error {
-  font-size: 0.82rem;
-  color: #ff6b8b;
+.admin-input:focus {
+  border-color: var(--dorado);
+  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.15);
+}
+.admin-modal__submit {
+  width: 100%;
+  margin-top: 0.2rem;
 }
 .admin-modal__logout {
-  margin-top: 0.9rem;
+  margin-top: 0.85rem;
   width: 100%;
-  padding: 0.55rem;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  color: var(--marfil-dim);
+  padding: 0.6rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 107, 139, 0.45);
+  background: rgba(255, 107, 139, 0.08);
+  color: #ffb3c4;
   font-size: 0.82rem;
   cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+.admin-modal__logout:hover {
+  background: #ff6b8b;
+  color: var(--carbon);
+}
+
+/* Aviso discreto de detección de envío en el carrito */
+.cart-delivery-hint {
+  display: block;
+  margin-top: 0.4rem;
+  font-size: 0.76rem;
+  color: var(--dorado);
+  line-height: 1.35;
 }
 
 /* Modal de temporada */
@@ -601,6 +645,81 @@ body.is-admin-mode .admin-trigger {
 }
 .season-input::placeholder {
   color: rgba(183, 173, 160, 0.45);
+}
+
+.season-file-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.season-file-input {
+  flex: 1;
+  min-width: 180px;
+  font-family: var(--font-sans);
+  font-size: 0.82rem;
+  color: var(--marfil-dim);
+}
+
+.season-file-input::file-selector-button {
+  margin-right: 0.65rem;
+  padding: 0.48rem 0.85rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  background: rgba(212, 175, 55, 0.14);
+  color: var(--dorado);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.season-file-input::file-selector-button:hover {
+  background: var(--dorado);
+  color: var(--carbon);
+}
+
+.season-file-clear {
+  padding: 0.45rem 0.75rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 107, 139, 0.5);
+  background: rgba(255, 107, 139, 0.12);
+  color: #ffb3c4;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.season-file-name {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--marfil-dim);
+}
+
+.season-preview {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem;
+  border-radius: var(--radius);
+  border: 1px dashed rgba(212, 175, 55, 0.35);
+  background: rgba(18, 18, 18, 0.65);
+}
+
+.season-preview img {
+  width: 52px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: calc(var(--radius) - 2px);
+  border: 1px solid rgba(212, 175, 55, 0.3);
+}
+
+.season-preview span {
+  font-size: 0.78rem;
+  color: var(--dorado);
+  word-break: break-word;
 }
 
 .season-btn-danger {

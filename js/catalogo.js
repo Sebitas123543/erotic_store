@@ -393,6 +393,12 @@ let seasonState = {
 let currentFilter = 'all';
 let currentQuery = '';
 let catalogCards = [];
+let selectedSeasonFile = null;
+let selectedSeasonDataUrl = '';
+
+function resetBodyScrollLock() {
+  document.body.style.overflow = '';
+}
 
 function isProductOutOfStock(ref) {
   return outOfStockSet.has(ref);
@@ -409,7 +415,11 @@ function formatCOP(amount) {
 
 function resolveProductImage(product) {
   if (product.img && product.img.trim() !== '') {
-    return product.img.trim().replace(/^\/+/, '');
+    const rawImg = product.img.trim();
+    if (rawImg.startsWith('data:') || rawImg.startsWith('blob:') || /^https?:\/\//i.test(rawImg)) {
+      return rawImg;
+    }
+    return rawImg.replace(/^\/+/, '');
   }
   const bg = {
     lenceria:    '5c0632',
@@ -422,6 +432,53 @@ function resolveProductImage(product) {
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#${bg}"/><rect x="36" y="36" width="528" height="728" fill="none" stroke="#d4af37" stroke-opacity="0.45" stroke-width="2"/><text x="300" y="385" fill="#ede6da" font-family="Georgia, serif" font-size="34" text-anchor="middle">EROTIC LENCERÍA</text><text x="300" y="435" fill="#d4af37" font-family="sans-serif" font-size="22" letter-spacing="4" text-anchor="middle">${product.ref}</text></svg>`;
   return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(svg);
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressImageFile(file, maxWidth = 900, quality = 0.82) {
+  const originalDataUrl = await readFileAsDataUrl(file);
+  if (file.type === 'image/gif') {
+    return originalDataUrl;
+  }
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      let { width, height } = img;
+      if (width > maxWidth) {
+        height = Math.round((height * maxWidth) / width);
+        width = maxWidth;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(originalDataUrl);
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0, width, height);
+      const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const compressed =
+        outputType === 'image/png'
+          ? canvas.toDataURL('image/png')
+          : canvas.toDataURL('image/jpeg', quality);
+
+      resolve(compressed.length < originalDataUrl.length ? compressed : originalDataUrl);
+    };
+    img.onerror = () => resolve(originalDataUrl);
+    img.src = originalDataUrl;
+  });
 }
 
 function hasActiveSeasonCategory() {
@@ -592,10 +649,8 @@ function renderCatalogCards() {
           >
             ${outOfStock ? 'Agotado' : 'Agregar al carrito'}
           </button>
-          <button class="card__btn-ghost" type="button" data-view-ref="${p.ref}">
-            Detalle
-          </button>
         </div>
+
         <button class="card__admin-toggle" type="button" data-toggle-stock="${p.ref}">
           ${outOfStock ? 'Marcar disponible' : 'Marcar agotado'}
         </button>
@@ -653,86 +708,6 @@ function initCatalog() {
       applyCatalogFilters();
     });
   }
-}
-
-function initProductModal() {
-  const modal = document.getElementById('productModal');
-  const backdrop = document.getElementById('productModalBackdrop');
-  const closeBtn = document.getElementById('pmClose');
-  const grid = document.getElementById('catalogGrid');
-
-  if (!modal || !backdrop || !grid) return;
-
-  const pmImg = document.getElementById('pmImg');
-  const pmRef = document.getElementById('pmRef');
-  const pmTitle = document.getElementById('pmTitle');
-  const pmDesc = document.getElementById('pmDesc');
-  const pmPrice = document.getElementById('pmPrice');
-  const pmAddCart = document.getElementById('pmAddCart');
-  const pmWaDirect = document.getElementById('pmWaDirect');
-
-  let activeRef = null;
-
-  function openModal(ref) {
-    const product = getAllCatalogProducts().find((p) => p.ref === ref);
-    if (!product) return;
-    activeRef = product.ref;
-
-    pmImg.src = resolveProductImage(product);
-    pmImg.alt = product.name;
-    pmRef.textContent = `REF: ${product.ref}`;
-    pmTitle.textContent = product.name;
-    pmDesc.textContent = product.desc;
-    pmPrice.textContent = formatCOP(parsePriceCOP(product.price));
-
-    const out = isProductOutOfStock(product.ref);
-    if (pmAddCart) {
-      pmAddCart.disabled = out;
-      pmAddCart.textContent = out ? 'Agotado' : 'Agregar al carrito';
-    }
-
-    const msg = encodeURIComponent(`Hola, estoy interesado en la referencia ${product.ref} (${product.name})`);
-    pmWaDirect.href = `https://wa.me/573143160278?text=${msg}`;
-
-    modal.classList.add('is-open');
-    modal.setAttribute('aria-hidden', 'false');
-    backdrop.hidden = false;
-    document.body.style.overflow = 'hidden';
-  }
-
-  function closeModal() {
-    modal.classList.remove('is-open');
-    modal.setAttribute('aria-hidden', 'true');
-    backdrop.hidden = true;
-    document.body.style.overflow = '';
-    activeRef = null;
-  }
-
-  grid.addEventListener('click', (e) => {
-    const viewBtn = e.target.closest('[data-view-ref]');
-    if (!viewBtn) return;
-    openModal(viewBtn.dataset.viewRef);
-  });
-
-  pmAddCart?.addEventListener('click', () => {
-    if (!activeRef || isProductOutOfStock(activeRef)) return;
-    if (typeof window.addToCartByRef === 'function') {
-      window.addToCartByRef(activeRef);
-      pmAddCart.textContent = 'Agregado ✓';
-      setTimeout(() => {
-        pmAddCart.textContent = 'Agregar al carrito';
-        closeModal();
-      }, 600);
-    }
-  });
-
-  closeBtn?.addEventListener('click', closeModal);
-  backdrop?.addEventListener('click', closeModal);
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && modal.classList.contains('is-open')) {
-      closeModal();
-    }
-  });
 }
 
 function syncCardsOutOfStockUI() {
@@ -795,6 +770,17 @@ function initStockAndAdmin() {
   const deleteSeasonCatBtn = document.getElementById('deleteSeasonCatBtn');
   const seasonProdForm = document.getElementById('seasonProductForm');
 
+  const spImgInput = document.getElementById('spImg');
+  const spImgFileInput = document.getElementById('spImgFile');
+  const spImgClearBtn = document.getElementById('spImgClearBtn');
+  const spImgFileName = document.getElementById('spImgFileName');
+  const spImgPreviewBox = document.getElementById('spImgPreviewBox');
+  const spImgPreview = document.getElementById('spImgPreview');
+  const spImgPreviewLabel = document.getElementById('spImgPreviewLabel');
+  const spSubmitBtn = document.getElementById('spSubmitBtn');
+
+  resetBodyScrollLock();
+
   if (
     sessionStorage.getItem(ADMIN_SESSION_KEY) === '1' &&
     typeof window.hasAdminToken === 'function' &&
@@ -808,12 +794,87 @@ function initStockAndAdmin() {
 
   syncSeasonFilterAndPlusBtn();
 
+  function refreshSeasonImagePreview() {
+    if (!spImgPreviewBox || !spImgPreview) return;
+
+    const urlVal = (spImgInput?.value || '').trim();
+    if (selectedSeasonDataUrl) {
+      spImgPreview.src = selectedSeasonDataUrl;
+      spImgPreviewBox.hidden = false;
+      if (spImgPreviewLabel) {
+        spImgPreviewLabel.textContent = selectedSeasonFile
+          ? `Archivo: ${selectedSeasonFile.name}`
+          : 'Imagen cargada';
+      }
+      return;
+    }
+
+    if (urlVal) {
+      spImgPreview.src = resolveProductImage({ cat: SEASON_CAT_SLUG, ref: 'TEMP', img: urlVal });
+      spImgPreviewBox.hidden = false;
+      if (spImgPreviewLabel) {
+        spImgPreviewLabel.textContent = 'Vista previa por URL / ruta';
+      }
+      return;
+    }
+
+    spImgPreview.src = '';
+    spImgPreviewBox.hidden = true;
+  }
+
+  function clearUploadedSeasonFile() {
+    selectedSeasonFile = null;
+    selectedSeasonDataUrl = '';
+    if (spImgFileInput) spImgFileInput.value = '';
+    if (spImgClearBtn) spImgClearBtn.hidden = true;
+    if (spImgFileName) {
+      spImgFileName.textContent =
+        'Formatos JPG, PNG, WEBP o GIF (se optimiza automáticamente si pesa mucho).';
+    }
+    refreshSeasonImagePreview();
+  }
+
+  spImgInput?.addEventListener('input', refreshSeasonImagePreview);
+
+  spImgFileInput?.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) {
+      clearUploadedSeasonFile();
+      return;
+    }
+
+    if (!file.type.startsWith('image/')) {
+      showAdminToast('Selecciona un archivo de imagen válido', true);
+      clearUploadedSeasonFile();
+      return;
+    }
+
+    try {
+      const dataUrl = await compressImageFile(file);
+      selectedSeasonFile = file;
+      selectedSeasonDataUrl = dataUrl;
+      if (spImgClearBtn) spImgClearBtn.hidden = false;
+      if (spImgFileName) {
+        spImgFileName.textContent = `Seleccionado: ${file.name}`;
+      }
+      refreshSeasonImagePreview();
+    } catch {
+      showAdminToast('No se pudo cargar la imagen seleccionada', true);
+      clearUploadedSeasonFile();
+    }
+  });
+
+  spImgClearBtn?.addEventListener('click', clearUploadedSeasonFile);
+
   function openSeasonModal() {
     if (!document.body.classList.contains('is-admin-mode')) return;
     if (!seasonModal || !seasonBackdrop) return;
+    closeAdminModal();
     if (seasonCatInput) {
       seasonCatInput.value = seasonState.categoryLabel || '';
     }
+    refreshSeasonImagePreview();
+    resetBodyScrollLock();
     seasonModal.classList.add('is-open');
     seasonModal.setAttribute('aria-hidden', 'false');
     seasonBackdrop.hidden = false;
@@ -825,6 +886,7 @@ function initStockAndAdmin() {
     seasonModal.classList.remove('is-open');
     seasonModal.setAttribute('aria-hidden', 'true');
     seasonBackdrop.hidden = true;
+    resetBodyScrollLock();
   }
 
   window.openSeasonModal = openSeasonModal;
@@ -861,11 +923,13 @@ function initStockAndAdmin() {
 
   function openAdminModal() {
     if (!modal || !backdrop) return;
+    closeSeasonModal();
     if (passError) passError.hidden = true;
     if (passInput) passInput.value = '';
     if (logoutBtn) {
       logoutBtn.hidden = !document.body.classList.contains('is-admin-mode');
     }
+    resetBodyScrollLock();
     modal.classList.add('is-open');
     modal.setAttribute('aria-hidden', 'false');
     backdrop.hidden = false;
@@ -877,6 +941,7 @@ function initStockAndAdmin() {
     modal.classList.remove('is-open');
     modal.setAttribute('aria-hidden', 'true');
     backdrop.hidden = true;
+    resetBodyScrollLock();
   }
 
   trigger?.addEventListener('click', openAdminModal);
@@ -886,6 +951,17 @@ function initStockAndAdmin() {
   seasonCloseBtn?.addEventListener('click', closeSeasonModal);
   cancelSeasonModalBtn?.addEventListener('click', closeSeasonModal);
   seasonBackdrop?.addEventListener('click', closeSeasonModal);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeAdminModal();
+      closeSeasonModal();
+      resetBodyScrollLock();
+    }
+  });
+
+  window.addEventListener('pagehide', resetBodyScrollLock);
+  window.addEventListener('beforeunload', resetBodyScrollLock);
 
   form?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -977,30 +1053,53 @@ function initStockAndAdmin() {
     const price = (document.getElementById('spPrice')?.value || '').trim();
     const tag = (document.getElementById('spTag')?.value || '').trim();
     const desc = (document.getElementById('spDesc')?.value || '').trim();
-    const img = (document.getElementById('spImg')?.value || '').trim();
+    const typedImg = (spImgInput?.value || '').trim();
 
     if (!ref || !name || !price || !desc) return;
 
-    const activeLabel = (seasonCatInput?.value || '').trim() || seasonState.categoryLabel || 'Temporada';
-    const newItem = { ref, name, price, desc, img, tag };
-    const nextItems = [...(seasonState.items || []), newItem];
+    if (spSubmitBtn) {
+      spSubmitBtn.disabled = true;
+      spSubmitBtn.textContent = 'Publicando...';
+    }
 
     try {
+      let finalImg = typedImg;
+
+      if (selectedSeasonFile) {
+        if (typeof window.uploadSeasonImageToFirebase === 'function') {
+          finalImg = await window.uploadSeasonImageToFirebase(selectedSeasonFile, ref);
+        } else {
+          finalImg = selectedSeasonDataUrl || (await compressImageFile(selectedSeasonFile));
+        }
+      }
+
+      const activeLabel =
+        (seasonCatInput?.value || '').trim() || seasonState.categoryLabel || 'Temporada';
+      const newItem = { ref, name, price, desc, img: finalImg, tag };
+      const nextItems = [...(seasonState.items || []), newItem];
+
       if (typeof window.saveSeasonCatalog === 'function') {
         await window.saveSeasonCatalog({
           categoryLabel: activeLabel,
           items: nextItems,
         });
       }
+
       seasonState.categoryLabel = activeLabel;
       seasonState.items = nextItems;
       seasonProdForm.reset();
+      clearUploadedSeasonFile();
       closeSeasonModal();
       renderCatalogCards();
       showAdminToast(`Tarjeta ${ref} publicada en "${activeLabel}"`);
     } catch (err) {
       console.error('Error publicando tarjeta de temporada:', err);
-      showAdminToast('Error al publicar tarjeta', true);
+      showAdminToast('Error al publicar tarjeta o subir imagen', true);
+    } finally {
+      if (spSubmitBtn) {
+        spSubmitBtn.disabled = false;
+        spSubmitBtn.textContent = 'Publicar tarjeta';
+      }
     }
   });
 
@@ -1065,8 +1164,8 @@ function initStockAndAdmin() {
 }
 
 function startCatalogApp() {
+  resetBodyScrollLock();
   initCatalog();
-  initProductModal();
   initStockAndAdmin();
 }
 

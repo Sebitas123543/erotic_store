@@ -21,6 +21,9 @@ const firebaseConfig = {
   measurementId: "G-7BV2BQ5GF4"
 };
 
+const CLOUDINARY_CLOUD_NAME = 'ykinm299';
+const CLOUDINARY_UPLOAD_PRESET = 'temporada';
+
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
@@ -111,4 +114,34 @@ window.__firebaseSaveSeasonCatalog = async function __firebaseSaveSeasonCatalog(
     { merge: true }
   );
   return true;
+};
+
+window.uploadSeasonImageToFirebase = async function uploadSeasonImageToFirebase(file, refCode = 'item') {
+  if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_UPLOAD_PRESET) {
+    throw new Error('Falta configurar CLOUDINARY_CLOUD_NAME o CLOUDINARY_UPLOAD_PRESET');
+  }
+
+  const safeRef = String(refCode || 'item')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+  formData.append('folder', 'temporada');
+  formData.append('public_id', `${safeRef}_${Date.now()}`);
+
+  const endpoint = `https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`;
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Error subiendo imagen a Cloudinary: ${errText}`);
+  }
+
+  const data = await response.json();
+  return data.secure_url;
 };
