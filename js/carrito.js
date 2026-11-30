@@ -3,10 +3,12 @@
    ============================================ */
 
 const CART_STORAGE_KEY = 'erotic_lenceria_cart_v2';
+const DELIVERY_PREF_KEY = 'erotic_lenceria_delivery_pref_v1';
 const WHATSAPP_NUMBER = '573143160278';
 
 let cartState = [];
 let shippingZoneChecked = false;
+let isCheckingShippingZone = false;
 
 document.addEventListener('DOMContentLoaded', () => {
   document.body.style.overflow = '';
@@ -19,17 +21,30 @@ function initCart() {
   const backdrop = document.getElementById('cartBackdrop');
   const clearBtn = document.getElementById('cartClear');
   const deliverySelect = document.getElementById('cartDeliveryType');
+  const detectBtn = document.getElementById('cartDetectLocationBtn');
   const noteInput = document.getElementById('cartCustomerNote');
   const sendLink = document.getElementById('cartSendWhatsApp');
   const grid = document.getElementById('catalogGrid');
 
   if (!fab || !document.getElementById('cartDrawer')) return;
 
+  restoreSavedDeliveryPreference(deliverySelect);
+
   if (deliverySelect && !deliverySelect.dataset.boundShipping) {
     deliverySelect.dataset.boundShipping = '1';
     deliverySelect.addEventListener('change', () => {
       deliverySelect.dataset.userEdited = '1';
+      saveDeliveryPreference(deliverySelect.value, 'Seleccionado manualmente por el cliente.');
       updateWhatsAppLink();
+    });
+  }
+
+  if (detectBtn && !detectBtn.dataset.boundDetect) {
+    detectBtn.dataset.boundDetect = '1';
+    detectBtn.addEventListener('click', () => {
+      shippingZoneChecked = false;
+      if (deliverySelect) delete deliverySelect.dataset.userEdited;
+      detectUserShippingZone(true);
     });
   }
 
@@ -82,6 +97,42 @@ function initCart() {
   });
 }
 
+function saveDeliveryPreference(value, hintMessage = '') {
+  try {
+    localStorage.setItem(
+      DELIVERY_PREF_KEY,
+      JSON.stringify({ value: String(value || ''), hint: String(hintMessage || '') })
+    );
+  } catch {
+    // Ignorar errores de almacenamiento privado
+  }
+}
+
+function restoreSavedDeliveryPreference(selectEl) {
+  const hintEl = document.getElementById('cartDeliveryHint');
+  if (!selectEl) return;
+
+  try {
+    const raw = localStorage.getItem(DELIVERY_PREF_KEY);
+    if (!raw) return;
+    const saved = JSON.parse(raw);
+    if (!saved || !saved.value) return;
+
+    const exists = Array.from(selectEl.options).some((opt) => opt.value === saved.value);
+    if (exists) {
+      selectEl.value = saved.value;
+      selectEl.dataset.userEdited = '1';
+      shippingZoneChecked = true;
+      if (hintEl && saved.hint) {
+        hintEl.textContent = saved.hint;
+        hintEl.hidden = false;
+      }
+    }
+  } catch {
+    // Ignorar errores de parseo
+  }
+}
+
 function loadCart() {
   try {
     const raw = localStorage.getItem(CART_STORAGE_KEY);
@@ -113,107 +164,199 @@ function normalizeLocationText(str) {
     .trim();
 }
 
-function isMadridCundinamarca(city = '', region = '') {
+function isLocalDeliveryMunicipality(city = '', region = '', county = '') {
   const cleanCity = normalizeLocationText(city);
   const cleanRegion = normalizeLocationText(region);
-  const combined = `${cleanCity} ${cleanRegion}`;
+  const cleanCounty = normalizeLocationText(county);
+  const combined = `${cleanCity} ${cleanCounty} ${cleanRegion}`;
 
-  const matchesMadrid =
-    cleanCity === 'madrid' ||
-    cleanCity.startsWith('madrid ') ||
-    combined.includes('madrid cundinamarca');
+  const localMunicipalities = ['mosquera', 'madrid'];
+  const matchesMunicipality = localMunicipalities.some(
+    (muni) =>
+      cleanCity === muni ||
+      cleanCounty === muni ||
+      cleanCity.startsWith(`${muni} `) ||
+      combined.includes(`${muni} cundinamarca`)
+  );
 
   const matchesCundinamarca =
     cleanRegion.includes('cundinamarca') || combined.includes('cundinamarca');
 
-  return matchesMadrid && matchesCundinamarca;
+  return matchesMunicipality && matchesCundinamarca;
 }
 
-function applyShippingByLocation(isLocalMadrid, cityLabel = '') {
+function setDeliveryStatus(modeValue, hintMessage, persist = false) {
   const select = document.getElementById('cartDeliveryType');
   const hint = document.getElementById('cartDeliveryHint');
   if (!select) return;
 
-  if (select.dataset.userEdited === '1') {
+  if (select.dataset.userEdited === '1' && !persist) {
     updateWhatsAppLink();
     return;
   }
 
-  if (isLocalMadrid) {
-    select.value = 'Domicilio / entrega local';
-    if (hint) {
-      hint.textContent = 'Ubicación detectada en Madrid, Cundinamarca: envío local disponible.';
-      hint.hidden = false;
-    }
-  } else {
-    select.value = 'Envío nacional discreto';
-    if (hint) {
-      hint.textContent = cityLabel
-        ? `Ubicación detectada (${cityLabel}): aplica envío nacional discreto.`
-        : 'Aplica envío nacional discreto.';
-      hint.hidden = false;
-    }
+  const hasOption = Array.from(select.options).some((opt) => opt.value === modeValue);
+  if (hasOption) {
+    select.value = modeValue;
+  }
+
+  if (hint && hintMessage) {
+    hint.textContent = hintMessage;
+    hint.hidden = false;
+  }
+
+  if (persist) {
+    saveDeliveryPreference(select.value, hintMessage || '');
   }
 
   updateWhatsAppLink();
 }
 
-async function detectUserShippingZone() {
-  const select = document.getElementById('cartDeliveryType');
-  if (!select || select.dataset.userEdited === '1' || shippingZoneChecked) return;
-  shippingZoneChecked = true;
-
-  // 1. Geolocalización del navegador + reverse geocoding con Nominatim
-  if (navigator.geolocation) {
-    try {
-      const pos = await new Promise((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: false,
-          timeout: 4500,
-          maximumAge: 600000,
-        });
-      });
-
-      const { latitude, longitude } = pos.coords;
-      const geoRes = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`,
-        { headers: { Accept: 'application/json' } }
-      );
-
-      if (geoRes.ok) {
-        const geoData = await geoRes.json();
-        const addr = geoData.address || {};
-        const city = addr.city || addr.town || addr.village || addr.municipality || '';
-        const region = addr.state || addr.region || '';
-        applyShippingByLocation(
-          isMadridCundinamarca(city, region),
-          [city, region].filter(Boolean).join(', ')
-        );
-        return;
-      }
-    } catch {
-      // Si el usuario deniega el permiso o tarda, pasamos al respaldo por IP
-    }
-  }
-
-  // 2. Respaldo por IP
+async function reverseGeocodeCoords(latitude, longitude) {
   try {
-    const ipRes = await fetch('https://ipapi.co/json/');
-    if (ipRes.ok) {
-      const ipData = await ipRes.json();
-      const city = ipData.city || '';
-      const region = ipData.region || '';
-      applyShippingByLocation(
-        isMadridCundinamarca(city, region),
-        [city, region].filter(Boolean).join(', ')
-      );
-      return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const geoRes = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(latitude)}&lon=${encodeURIComponent(longitude)}&zoom=16&addressdetails=1`,
+      {
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      }
+    );
+    clearTimeout(timer);
+
+    if (geoRes.ok) {
+      const geoData = await geoRes.json();
+      const addr = geoData.address || {};
+      const city = addr.city || addr.town || addr.village || addr.municipality || addr.suburb || '';
+      const county = addr.county || '';
+      const region = addr.state || addr.region || '';
+      if (city || county || region) {
+        return { city, county, region };
+      }
     }
   } catch {
-    // Fallback por defecto a envío nacional
+    // Continuar al respaldo
   }
 
-  applyShippingByLocation(false, '');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    const bdcRes = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(latitude)}&longitude=${encodeURIComponent(longitude)}&localityLanguage=es`,
+      { signal: controller.signal }
+    );
+    clearTimeout(timer);
+
+    if (bdcRes.ok) {
+      const bdcData = await bdcRes.json();
+      const city = bdcData.city || bdcData.locality || '';
+      const region = bdcData.principalSubdivision || '';
+      return { city, county: '', region };
+    }
+  } catch {
+    // Sin ubicación confirmada
+  }
+
+  return null;
+}
+
+async function detectUserShippingZone(force = false) {
+  const select = document.getElementById('cartDeliveryType');
+  const detectBtn = document.getElementById('cartDetectLocationBtn');
+  if (!select || isCheckingShippingZone) return;
+  if (!force && (select.dataset.userEdited === '1' || shippingZoneChecked)) return;
+
+  isCheckingShippingZone = true;
+  if (detectBtn) {
+    detectBtn.disabled = true;
+    detectBtn.textContent = 'Verificando...';
+  }
+
+  setDeliveryStatus(
+    select.value || 'Consultar disponibilidad',
+    'Comprobando ubicación del dispositivo (en red compartida de PC puede ser aproximada)...'
+  );
+
+  try {
+    if (!navigator.geolocation) {
+      setDeliveryStatus(
+        'Consultar disponibilidad',
+        'El navegador no soporta GPS. Elige tu modalidad de entrega manualmente.',
+        true
+      );
+      shippingZoneChecked = true;
+      return;
+    }
+
+    const pos = await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: 0,
+      });
+    });
+
+    const { latitude, longitude, accuracy } = pos.coords || {};
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+      throw new Error('Coordenadas inválidas');
+    }
+
+    const place = await reverseGeocodeCoords(latitude, longitude);
+    if (!place) {
+      setDeliveryStatus(
+        'Consultar disponibilidad',
+        'No se pudo confirmar el municipio. Selecciona la modalidad de entrega.',
+        true
+      );
+      shippingZoneChecked = true;
+      return;
+    }
+
+    const detectedPlace = place.city || place.county || '';
+    const cityLabel = [detectedPlace, place.region].filter(Boolean).join(', ');
+    const isApprox = typeof accuracy === 'number' && accuracy > 1200;
+
+    if (isLocalDeliveryMunicipality(place.city, place.region, place.county)) {
+      setDeliveryStatus(
+        'Domicilio / entrega local',
+        `Detectado en ${cityLabel}: aplica domicilio / entrega local.`,
+        true
+      );
+    } else if (isApprox) {
+      setDeliveryStatus(
+        'Consultar disponibilidad',
+        `Red/Wi-Fi reportó ${cityLabel || 'ubicación aproximada'}. Si estás en Madrid o Mosquera, elige "Domicilio / entrega local".`,
+        true
+      );
+    } else {
+      setDeliveryStatus(
+        'Envío nacional discreto',
+        cityLabel
+          ? `Detectado en ${cityLabel}: aplica envío nacional discreto.`
+          : 'Fuera de Madrid o Mosquera: aplica envío nacional discreto.',
+        true
+      );
+    }
+
+    shippingZoneChecked = true;
+  } catch (err) {
+    const isDenied = err && err.code === 1;
+    setDeliveryStatus(
+      'Consultar disponibilidad',
+      isDenied
+        ? 'Ubicación no permitida. Elige tu modalidad de entrega manualmente o pulsa "Verificar GPS".'
+        : 'No se pudo obtener GPS. Elige tu modalidad de entrega manualmente.',
+      true
+    );
+    shippingZoneChecked = true;
+  } finally {
+    isCheckingShippingZone = false;
+    if (detectBtn) {
+      detectBtn.disabled = false;
+      detectBtn.textContent = 'Verificar GPS';
+    }
+  }
 }
 
 window.addToCartByRef = function addToCartByRef(ref) {
@@ -268,7 +411,7 @@ function openCart() {
   drawer.setAttribute('aria-hidden', 'false');
   backdrop.hidden = false;
   document.body.style.overflow = 'hidden';
-  detectUserShippingZone();
+  detectUserShippingZone(false);
 }
 
 function closeCart() {
@@ -363,4 +506,4 @@ function updateWhatsAppLink() {
 
   lines.push(`Subtotal estimado: ${formatCOPNumber(subtotal)}`);
   link.href = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(lines.join('\n'))}`;
-} 
+}
