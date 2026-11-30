@@ -160,3 +160,32 @@
 .cart-drawer__clear:hover { color: var(--marfil); }
 
 .card__btn.is-added { background: var(--dorado); }
+
+.cart-delivery-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cart-location-btn {
+  padding: 0.25rem 0.6rem;
+  font-size: 0.72rem;
+  font-family: var(--font-sans);
+  color: var(--dorado);
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.cart-location-btn:hover:not(:disabled) {
+  background: var(--dorado);
+  color: var(--carbon);
+}
+
+.cart-location-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}

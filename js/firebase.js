@@ -5,9 +5,8 @@ import {
   addDoc,
   doc,
   setDoc,
+  getDoc,
   onSnapshot,
-  arrayUnion,
-  arrayRemove,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js';
 
@@ -27,14 +26,60 @@ const CLOUDINARY_UPLOAD_PRESET = 'temporada';
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
+let lastConfirmedRevision = 0;
+
+function sanitizeRefsList(rawRefs) {
+  if (!Array.isArray(rawRefs)) return [];
+  const clean = rawRefs
+    .map((r) => String(r || '').trim())
+    .filter(Boolean);
+  return Array.from(new Set(clean));
+}
+
+function extractRevision(data) {
+  const rev = Number(data?.revision);
+  return Number.isFinite(rev) ? rev : 0;
+}
+
 window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(callback) {
   const stockDocRef = doc(db, 'inventario', 'agotados');
-  onSnapshot(
+
+  const applySnapshot = (snap) => {
+    if (!snap.exists()) {
+      if (lastConfirmedRevision === 0) {
+        callback([]);
+      }
+      return;
+    }
+
+    const data = snap.data() || {};
+    const docRev = extractRevision(data);
+
+    // Si ya hicimos un cambio más reciente en esta pestaña y llega un dato viejo, lo ignoramos
+    if (lastConfirmedRevision > 0 && docRev > 0 && docRev < lastConfirmedRevision) {
+      return;
+    }
+
+    if (docRev > lastConfirmedRevision) {
+      lastConfirmedRevision = docRev;
+    }
+
+    callback(sanitizeRefsList(data.refs));
+  };
+
+  getDoc(stockDocRef)
+    .then(applySnapshot)
+    .catch((err) => {
+      console.warn('Lectura inicial de agotados en espera de snapshot:', err);
+    });
+
+  return onSnapshot(
     stockDocRef,
     (snap) => {
-      const data = snap.exists() ? snap.data() : {};
-      const refs = Array.isArray(data.refs) ? data.refs : [];
-      callback(refs);
+      if (snap.metadata?.hasPendingWrites) {
+        return;
+      }
+      applySnapshot(snap);
     },
     (err) => {
       console.error('Error leyendo inventario agotado en Firebase:', err);
@@ -43,16 +88,49 @@ window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(ca
 };
 
 window.__firebaseSetProductOutOfStock = async function __firebaseSetProductOutOfStock(ref, isOutOfStock) {
+  const cleanRef = String(ref || '').trim();
+  if (!cleanRef) {
+    throw new Error('Referencia de producto inválida');
+  }
+
   const stockDocRef = doc(db, 'inventario', 'agotados');
+  const currentSnap = await getDoc(stockDocRef);
+  const currentData = currentSnap.exists() ? currentSnap.data() || {} : {};
+  const currentRefs = new Set(sanitizeRefsList(currentData.refs));
+  const currentRev = Math.max(lastConfirmedRevision, extractRevision(currentData));
+  const nextRev = currentRev + 1;
+
+  if (isOutOfStock) {
+    currentRefs.add(cleanRef);
+  } else {
+    currentRefs.delete(cleanRef);
+  }
+
+  const nextRefsArray = Array.from(currentRefs);
+
   await setDoc(
     stockDocRef,
     {
-      refs: isOutOfStock ? arrayUnion(ref) : arrayRemove(ref),
+      refs: nextRefsArray,
+      revision: nextRev,
       updatedAt: serverTimestamp(),
     },
     { merge: true }
   );
-  return true;
+
+  const verifySnap = await getDoc(stockDocRef);
+  const verifiedData = verifySnap.exists() ? verifySnap.data() || {} : {};
+  const verifiedRefs = sanitizeRefsList(verifiedData.refs);
+
+  if (isOutOfStock && !verifiedRefs.includes(cleanRef)) {
+    throw new Error('No se confirmó el estado agotado en Firestore');
+  }
+  if (!isOutOfStock && verifiedRefs.includes(cleanRef)) {
+    throw new Error('No se confirmó la liberación de agotado en Firestore');
+  }
+
+  lastConfirmedRevision = Math.max(nextRev, extractRevision(verifiedData));
+  return verifiedRefs;
 };
 
 window.__firebaseLogOrder = async function __firebaseLogOrder(orderData) {
@@ -87,7 +165,7 @@ window.logContactToFirebase = async function logContactToFirebase(contactData) {
 
 window.__firebaseSubscribeSeasonCatalog = function __firebaseSubscribeSeasonCatalog(callback) {
   const seasonDocRef = doc(db, 'inventario', 'temporada');
-  onSnapshot(
+  return onSnapshot(
     seasonDocRef,
     (snap) => {
       const data = snap.exists() ? snap.data() : {};

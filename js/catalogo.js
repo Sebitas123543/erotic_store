@@ -402,7 +402,7 @@ function resetBodyScrollLock() {
 }
 
 function isProductOutOfStock(ref) {
-  return outOfStockSet.has(ref);
+  return outOfStockSet.has(String(ref || '').trim());
 }
 
 function parsePriceCOP(priceStr) {
@@ -614,20 +614,21 @@ function renderCatalogCards() {
   const fragment = document.createDocumentFragment();
 
   allProducts.forEach((p) => {
+    const cleanRef = String(p.ref || '').trim();
     const card = document.createElement('article');
     card.className = 'card';
     card.dataset.category = p.cat;
     card.dataset.name = p.name;
-    card.dataset.ref = p.ref;
+    card.dataset.ref = cleanRef;
 
     const imgSrc = resolveProductImage(p);
     const tagHTML = p.tag ? `<span class="card__tag">${p.tag}</span>` : '';
     const formattedPrice = formatCOP(parsePriceCOP(p.price));
-    const outOfStock = isProductOutOfStock(p.ref);
+    const outOfStock = isProductOutOfStock(cleanRef);
     if (outOfStock) card.classList.add('is-sold-out');
 
     const deleteSeasonBtn = p.isSeason
-      ? `<button class="card__admin-delete" type="button" data-delete-season="${p.ref}">Eliminar de temporada</button>`
+      ? `<button class="card__admin-delete" type="button" data-delete-season="${cleanRef}">Eliminar de temporada</button>`
       : '';
 
     card.innerHTML = `
@@ -635,7 +636,7 @@ function renderCatalogCards() {
         <img class="card__img" src="${imgSrc}" alt="${p.name}" loading="lazy">
         ${tagHTML}
         <span class="card__soldout-badge" ${outOfStock ? '' : 'hidden'}>Agotado</span>
-        <span class="card__ref">REF: ${p.ref}</span>
+        <span class="card__ref">REF: ${cleanRef}</span>
       </div>
       <div class="card__body">
         <h3 class="card__name">${p.name}</h3>
@@ -645,14 +646,14 @@ function renderCatalogCards() {
           <button
             class="card__btn card__btn--add"
             type="button"
-            data-add-cart="${p.ref}"
+            data-add-cart="${cleanRef}"
             ${outOfStock ? 'disabled' : ''}
           >
             ${outOfStock ? 'Agotado' : 'Agregar al carrito'}
           </button>
         </div>
 
-        <button class="card__admin-toggle" type="button" data-toggle-stock="${p.ref}">
+        <button class="card__admin-toggle" type="button" data-toggle-stock="${cleanRef}">
           ${outOfStock ? 'Marcar disponible' : 'Marcar agotado'}
         </button>
         ${deleteSeasonBtn}
@@ -713,7 +714,7 @@ function initCatalog() {
 
 function syncCardsOutOfStockUI() {
   document.querySelectorAll('.card[data-ref]').forEach((card) => {
-    const ref = card.dataset.ref;
+    const ref = String(card.dataset.ref || '').trim();
     const out = isProductOutOfStock(ref);
     card.classList.toggle('is-sold-out', out);
 
@@ -729,7 +730,7 @@ function syncCardsOutOfStockUI() {
     }
 
     const adminBtn = card.querySelector('[data-toggle-stock]');
-    if (adminBtn) {
+    if (adminBtn && !adminBtn.disabled) {
       adminBtn.textContent = out ? 'Marcar disponible' : 'Marcar agotado';
     }
   });
@@ -929,7 +930,10 @@ function initStockAndAdmin() {
   const attachStockListener = () => {
     if (typeof window.subscribeOutOfStock === 'function') {
       window.subscribeOutOfStock((refs) => {
-        outOfStockSet = new Set(refs);
+        const cleanRefs = Array.isArray(refs)
+          ? refs.map((r) => String(r || '').trim()).filter(Boolean)
+          : [];
+        outOfStockSet = new Set(cleanRefs);
         syncCardsOutOfStockUI();
       });
     } else {
@@ -1165,30 +1169,36 @@ function initStockAndAdmin() {
     if (!toggleBtn) return;
     if (!document.body.classList.contains('is-admin-mode')) return;
 
-    const ref = toggleBtn.dataset.toggleStock;
+    const ref = String(toggleBtn.dataset.toggleStock || '').trim();
+    if (!ref) return;
+
     const nextState = !isProductOutOfStock(ref);
     toggleBtn.disabled = true;
     toggleBtn.textContent = 'Guardando...';
 
     try {
+      let confirmedRefs = null;
       if (typeof window.setProductOutOfStock === 'function') {
-        await window.setProductOutOfStock(ref, nextState);
+        confirmedRefs = await window.setProductOutOfStock(ref, nextState);
       }
-      if (nextState) {
+
+      if (Array.isArray(confirmedRefs)) {
+        outOfStockSet = new Set(confirmedRefs);
+      } else if (nextState) {
         outOfStockSet.add(ref);
       } else {
         outOfStockSet.delete(ref);
       }
-      syncCardsOutOfStockUI();
+
       showAdminToast(
         nextState
-          ? `${ref} marcado como AGOTADO`
-          : `${ref} marcado como DISPONIBLE`
+          ? `${ref} marcado como AGOTADO para todos hasta que admin lo quite`
+          : `${ref} marcado como DISPONIBLE para todos`
       );
     } catch (err) {
       console.error('Error actualizando agotado:', err);
       showAdminToast(
-        `Error al guardar (${err.code || err.message || 'revisa reglas de Firestore'})`,
+        `No se guardó en base de datos (${err.code || err.message || 'revisa reglas de Firestore'})`,
         true
       );
     } finally {
