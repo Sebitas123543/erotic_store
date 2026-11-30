@@ -395,6 +395,7 @@ let currentQuery = '';
 let catalogCards = [];
 let selectedSeasonFile = null;
 let selectedSeasonDataUrl = '';
+let previewRequestId = 0;
 
 function resetBodyScrollLock() {
   document.body.style.overflow = '';
@@ -794,32 +795,66 @@ function initStockAndAdmin() {
 
   syncSeasonFilterAndPlusBtn();
 
+  function hideSeasonPreview() {
+    previewRequestId += 1;
+    if (spImgPreview) {
+      spImgPreview.onload = null;
+      spImgPreview.onerror = null;
+      spImgPreview.removeAttribute('src');
+      spImgPreview.hidden = true;
+    }
+    if (spImgPreviewLabel) {
+      spImgPreviewLabel.textContent = '';
+    }
+    if (spImgPreviewBox) {
+      spImgPreviewBox.hidden = true;
+    }
+  }
+
   function refreshSeasonImagePreview() {
     if (!spImgPreviewBox || !spImgPreview) return;
 
     const urlVal = (spImgInput?.value || '').trim();
-    if (selectedSeasonDataUrl) {
-      spImgPreview.src = selectedSeasonDataUrl;
-      spImgPreviewBox.hidden = false;
-      if (spImgPreviewLabel) {
-        spImgPreviewLabel.textContent = selectedSeasonFile
-          ? `Archivo: ${selectedSeasonFile.name}`
-          : 'Imagen cargada';
-      }
+    const targetSrc = selectedSeasonDataUrl
+      ? selectedSeasonDataUrl
+      : urlVal
+        ? resolveProductImage({ cat: SEASON_CAT_SLUG, ref: 'TEMP', img: urlVal })
+        : '';
+
+    if (!targetSrc) {
+      hideSeasonPreview();
       return;
     }
 
-    if (urlVal) {
-      spImgPreview.src = resolveProductImage({ cat: SEASON_CAT_SLUG, ref: 'TEMP', img: urlVal });
-      spImgPreviewBox.hidden = false;
-      if (spImgPreviewLabel) {
-        spImgPreviewLabel.textContent = 'Vista previa por URL / ruta';
-      }
-      return;
+    const requestId = ++previewRequestId;
+    const labelText = selectedSeasonDataUrl
+      ? (selectedSeasonFile ? `Archivo: ${selectedSeasonFile.name}` : 'Imagen cargada')
+      : `Vista previa: ${urlVal}`;
+
+    spImgPreview.hidden = true;
+    spImgPreviewBox.hidden = false;
+    if (spImgPreviewLabel) {
+      spImgPreviewLabel.textContent = 'Cargando vista previa...';
     }
 
-    spImgPreview.src = '';
-    spImgPreviewBox.hidden = true;
+    const probe = new Image();
+    probe.onload = () => {
+      if (requestId !== previewRequestId) return;
+      spImgPreview.src = targetSrc;
+      spImgPreview.hidden = false;
+      if (spImgPreviewLabel) {
+        spImgPreviewLabel.textContent = labelText;
+      }
+    };
+    probe.onerror = () => {
+      if (requestId !== previewRequestId) return;
+      spImgPreview.removeAttribute('src');
+      spImgPreview.hidden = true;
+      if (spImgPreviewLabel) {
+        spImgPreviewLabel.textContent = 'No se pudo cargar la imagen (revisa la URL o ruta)';
+      }
+    };
+    probe.src = targetSrc;
   }
 
   function clearUploadedSeasonFile() {
