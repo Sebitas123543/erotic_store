@@ -4,6 +4,8 @@ import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException
@@ -14,6 +16,7 @@ load_dotenv()
 
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin0101")
 ADMIN_SECRET_TOKEN = os.getenv("ADMIN_SECRET_TOKEN", "dev-secret-token-change-me")
+FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "eroticstore-6fc6e")
 ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("ALLOWED_ORIGINS", "*").split(",")
@@ -49,6 +52,67 @@ def load_store_data() -> Dict[str, Any]:
 def save_store_data(data: Dict[str, Any]) -> None:
     with DATA_FILE.open("w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def _firestore_doc_url(doc_path: str) -> str:
+    return (
+        f"https://firestore.googleapis.com/v1/projects/{FIREBASE_PROJECT_ID}"
+        f"/databases/(default)/documents/{doc_path}"
+    )
+
+
+def fetch_firestore_out_of_stock() -> Optional[List[str]]:
+    url = _firestore_doc_url("inventario/agotados")
+    try:
+        req = Request(url, headers={"Accept": "application/json"}, method="GET")
+        with urlopen(req, timeout=6) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        fields = payload.get("fields", {})
+        values = fields.get("refs", {}).get("arrayValue", {}).get("values", [])
+        refs = [
+            str(item.get("stringValue", "")).strip()
+            for item in values
+            if str(item.get("stringValue", "")).strip()
+        ]
+        return sorted(set(refs))
+    except HTTPError as exc:
+        if exc.code == 404:
+            return []
+        return None
+    except (URLError, TimeoutError, ValueError):
+        return None
+
+
+def save_firestore_out_of_stock(refs: List[str], revision: int) -> bool:
+    clean_refs = sorted(set(str(r).strip() for r in refs if str(r).strip()))
+    url = (
+        f"{_firestore_doc_url('inventario/agotados')}"
+        "?updateMask.fieldPaths=refs&updateMask.fieldPaths=revision"
+    )
+    body = {
+        "fields": {
+            "refs": {
+                "arrayValue": {
+                    "values": [{"stringValue": r} for r in clean_refs]
+                }
+            },
+            "revision": {"integerValue": str(revision)},
+        }
+    }
+    try:
+        req = Request(
+            url,
+            data=json.dumps(body).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="PATCH",
+        )
+        with urlopen(req, timeout=6) as resp:
+            return 200 <= resp.status < 300
+    except (HTTPError, URLError, TimeoutError, ValueError):
+        return False
 
 
 def verify_admin_token(authorization: Optional[str]) -> None:
@@ -115,6 +179,10 @@ def health_check() -> Dict[str, str]:
 @app.get("/api/catalog-state")
 def get_catalog_state() -> Dict[str, Any]:
     data = load_store_data()
+    fb_refs = fetch_firestore_out_of_stock()
+    if fb_refs is not None:
+        data["out_of_stock"] = fb_refs
+        save_store_data(data)
     return {
         "outOfStock": data["out_of_stock"],
         "season": data["season"],
@@ -135,17 +203,24 @@ def update_stock(
 ) -> Dict[str, Any]:
     verify_admin_token(authorization)
     data = load_store_data()
+    fb_refs = fetch_firestore_out_of_stock()
+    base_refs = fb_refs if fb_refs is not None else data["out_of_stock"]
+
     ref = payload.ref.strip()
-    stock_set = set(data["out_of_stock"])
+    stock_set = set(str(r).strip() for r in base_refs if str(r).strip())
 
     if payload.outOfStock:
         stock_set.add(ref)
     else:
         stock_set.discard(ref)
 
-    data["out_of_stock"] = sorted(stock_set)
+    next_refs = sorted(stock_set)
+    next_rev = int(datetime.now(timezone.utc).timestamp())
+    save_firestore_out_of_stock(next_refs, next_rev)
+
+    data["out_of_stock"] = next_refs
     save_store_data(data)
-    return {"outOfStock": data["out_of_stock"]}
+    return {"outOfStock": next_refs}
 
 
 @app.put("/api/admin/season")

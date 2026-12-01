@@ -5,6 +5,8 @@
 const API_BASE_URL = window.API_BASE_URL || 'https://erotic-store.onrender.com';
 const ADMIN_TOKEN_KEY = 'erotic_admin_token_v1';
 
+let lastStockMutationAt = 0;
+
 function getAdminToken() {
   return sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
 }
@@ -15,6 +17,19 @@ function setAdminToken(token) {
   } else {
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
   }
+}
+
+function extractStockArray(payload) {
+  if (Array.isArray(payload)) {
+    return Array.from(new Set(payload.map((r) => String(r || '').trim()).filter(Boolean)));
+  }
+  if (payload && Array.isArray(payload.outOfStock)) {
+    return Array.from(new Set(payload.outOfStock.map((r) => String(r || '').trim()).filter(Boolean)));
+  }
+  if (payload && Array.isArray(payload.refs)) {
+    return Array.from(new Set(payload.refs.map((r) => String(r || '').trim()).filter(Boolean)));
+  }
+  return null;
 }
 
 window.hasAdminToken = function hasAdminToken() {
@@ -50,22 +65,30 @@ async function fetchCatalogState() {
 window.subscribeOutOfStock = function subscribeOutOfStock(callback) {
   let active = true;
 
+  if (typeof window.__firebaseSubscribeOutOfStock === 'function') {
+    window.__firebaseSubscribeOutOfStock((refs) => {
+      if (!active) return;
+      callback(refs);
+    });
+  }
+
   async function poll() {
     if (!active) return;
+    if (Date.now() - lastStockMutationAt < 5000) return;
+
     try {
       const data = await fetchCatalogState();
-      callback(Array.isArray(data.outOfStock) ? data.outOfStock : []);
-      return;
+      const list = extractStockArray(data);
+      if (list !== null && Date.now() - lastStockMutationAt >= 5000) {
+        callback(list);
+      }
     } catch {
-      // Fallback a Firebase si la API Python aún no está activa
-    }
-    if (typeof window.__firebaseSubscribeOutOfStock === 'function') {
-      window.__firebaseSubscribeOutOfStock(callback);
+      // Firestore mantiene la sincronización si la API tarda en responder
     }
   }
 
   poll();
-  const timer = setInterval(poll, 4000);
+  const timer = setInterval(poll, 15000);
   return () => {
     active = false;
     clearInterval(timer);
@@ -90,7 +113,7 @@ window.subscribeSeasonCatalog = function subscribeSeasonCatalog(callback) {
   }
 
   poll();
-  const timer = setInterval(poll, 4000);
+  const timer = setInterval(poll, 6000);
   return () => {
     active = false;
     clearInterval(timer);
@@ -98,19 +121,42 @@ window.subscribeSeasonCatalog = function subscribeSeasonCatalog(callback) {
 };
 
 window.setProductOutOfStock = async function setProductOutOfStock(ref, outOfStock) {
+  const cleanRef = String(ref || '').trim();
+  const boolVal = Boolean(outOfStock);
+  lastStockMutationAt = Date.now();
+
+  if (typeof window.__firebaseSetProductOutOfStock === 'function') {
+    const fbList = await window.__firebaseSetProductOutOfStock(cleanRef, boolVal);
+    lastStockMutationAt = Date.now();
+
+    const token = getAdminToken();
+    fetch(`${API_BASE_URL}/api/admin/stock`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ ref: cleanRef, outOfStock: boolVal }),
+    }).catch(() => {});
+
+    return fbList;
+  }
+
   const token = getAdminToken();
   const res = await fetch(`${API_BASE_URL}/api/admin/stock`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ ref, outOfStock }),
+    body: JSON.stringify({ ref: cleanRef, outOfStock: boolVal }),
   });
   if (!res.ok) {
     throw new Error(`No se pudo actualizar stock (${res.status})`);
   }
-  return res.json();
+  const data = await res.json();
+  lastStockMutationAt = Date.now();
+  return extractStockArray(data);
 };
 
 window.saveSeasonCatalog = async function saveSeasonCatalog(seasonData) {
