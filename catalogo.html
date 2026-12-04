@@ -78,7 +78,7 @@
         </ul>
         <a
           class="nav-whatsapp"
-          href="https://wa.me/573143160278"
+          href="https://wa.me/573132470756"
           target="_blank"
           rel="noopener"
         >
@@ -248,6 +248,29 @@
           </svg>
           <p>No encontramos productos con ese criterio.</p>
         </div>
+
+        <!-- ============ APARTADO ARCHIVADOS / OCULTOS (SOLO ADMIN) ============ -->
+        <section
+          class="admin-archived-section"
+          id="adminArchivedSection"
+          aria-label="Productos ocultos del catálogo (solo administrador)"
+        >
+          <div class="admin-archived__header">
+            <div>
+              <p class="admin-modal__kicker">Solo visible para administrador</p>
+              <h2 class="admin-archived__title">Productos quitados del catálogo</h2>
+              <p class="admin-archived__desc">
+                Los clientes no ven esta sección. Aquí quedan guardados sin subir imágenes extras a Cloudinary para restaurarlos cuando haya inventario otra vez.
+              </p>
+            </div>
+            <span class="admin-archived__count" id="adminArchivedCount">0 ocultos</span>
+          </div>
+
+          <div class="catalog__grid" id="adminArchivedGrid"></div>
+          <p class="admin-archived__empty" id="adminArchivedEmpty" hidden>
+            No hay productos quitados del catálogo en este momento.
+          </p>
+        </section>
       </section>
     </main>
 
@@ -417,7 +440,7 @@
       <p class="admin-modal__kicker">Panel de control</p>
       <h3 id="adminModalTitle">Modo Administrador</h3>
       <p class="admin-modal__desc">
-        Gestiona disponibilidad de referencias y colecciones de temporada en tiempo real.
+        Gestiona disponibilidad, oculta o restaura referencias y administra colecciones de temporada en tiempo real.
       </p>
       <form id="adminLoginForm" class="admin-modal__form">
         <label for="adminPassInput" class="admin-modal__label">Clave de acceso</label>
@@ -600,8 +623,8 @@
         </div>
         <div class="footer__col">
           <h4>Contacto</h4>
-          <a href="https://wa.me/573143160278" target="_blank" rel="noopener"
-            >WhatsApp · 314 316 0278</a
+          <a href="https://wa.me/573132470756" target="_blank" rel="noopener"
+            >WhatsApp · 313 247 0756</a
           >
           <a
             href="https://instagram.com/erotic_lenceria_"
@@ -636,10 +659,10 @@
       </div>
     </footer>
 
-    <script src="js/index.js?v=5"></script>
-    <script src="js/api.js?v=5"></script>
-    <script type="module" src="js/firebase.js?v=5"></script>
-    <script src="js/catalogo.js?v=5"></script>
-    <script src="js/carrito.js?v=5"></script>
+    <script src="js/index.js?v=6"></script>
+    <script src="js/api.js?v=6"></script>
+    <script type="module" src="js/firebase.js?v=6"></script>
+    <script src="js/catalogo.js?v=6"></script>
+    <script src="js/carrito.js?v=6"></script>
   </body>
 </html>

@@ -2,7 +2,7 @@
    Erotic Lencería — contacto.js
    ============================================ */
 
-const CONTACT_WA_NUMBER = '573143160278';
+const CONTACT_WA_NUMBER = '573132470756';
 
 document.addEventListener('DOMContentLoaded', () => {
   initContactForm();

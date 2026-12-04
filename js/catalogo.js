@@ -385,6 +385,7 @@ const ADMIN_SESSION_KEY = 'erotic_admin_unlocked_v1';
 const SEASON_CAT_SLUG = 'temporada';
 
 let outOfStockSet = new Set();
+let archivedSet = new Set();
 let seasonState = {
   categoryLabel: '',
   items: [],
@@ -403,6 +404,10 @@ function resetBodyScrollLock() {
 
 function isProductOutOfStock(ref) {
   return outOfStockSet.has(String(ref || '').trim());
+}
+
+function isProductArchived(ref) {
+  return archivedSet.has(String(ref || '').trim());
 }
 
 function parsePriceCOP(priceStr) {
@@ -487,20 +492,43 @@ function hasActiveSeasonCategory() {
 }
 
 function getAllCatalogProducts() {
-  if (!hasActiveSeasonCategory()) {
-    return [...PRODUCTS];
-  }
-  const normalizedSeason = (seasonState.items || []).map((item) => ({
-    ref: String(item.ref || '').trim(),
-    cat: SEASON_CAT_SLUG,
-    name: String(item.name || '').trim(),
-    desc: String(item.desc || '').trim(),
-    price: String(item.price || '$65.000').trim(),
-    img: String(item.img || '').trim(),
-    tag: item.tag ? String(item.tag).trim() : '',
-    isSeason: true,
-  }));
-  return [...PRODUCTS, ...normalizedSeason];
+  const baseList = !hasActiveSeasonCategory()
+    ? [...PRODUCTS]
+    : [
+        ...PRODUCTS,
+        ...(seasonState.items || []).map((item) => ({
+          ref: String(item.ref || '').trim(),
+          cat: SEASON_CAT_SLUG,
+          name: String(item.name || '').trim(),
+          desc: String(item.desc || '').trim(),
+          price: String(item.price || '$65.000').trim(),
+          img: String(item.img || '').trim(),
+          tag: item.tag ? String(item.tag).trim() : '',
+          isSeason: true,
+        })),
+      ];
+
+  return baseList.filter((p) => !isProductArchived(p.ref));
+}
+
+function getArchivedCatalogProducts() {
+  const fullList = !hasActiveSeasonCategory()
+    ? [...PRODUCTS]
+    : [
+        ...PRODUCTS,
+        ...(seasonState.items || []).map((item) => ({
+          ref: String(item.ref || '').trim(),
+          cat: SEASON_CAT_SLUG,
+          name: String(item.name || '').trim(),
+          desc: String(item.desc || '').trim(),
+          price: String(item.price || '$65.000').trim(),
+          img: String(item.img || '').trim(),
+          tag: item.tag ? String(item.tag).trim() : '',
+          isSeason: true,
+        })),
+      ];
+
+  return fullList.filter((p) => isProductArchived(p.ref));
 }
 
 function normalizeText(str) {
@@ -606,6 +634,67 @@ function bindFilterChips() {
   });
 }
 
+function renderArchivedProductsSection() {
+  const sectionEl = document.getElementById('adminArchivedSection');
+  const gridEl = document.getElementById('adminArchivedGrid');
+  const countEl = document.getElementById('adminArchivedCount');
+  const emptyEl = document.getElementById('adminArchivedEmpty');
+  if (!sectionEl || !gridEl) return;
+
+  const archivedList = getArchivedCatalogProducts();
+
+  if (countEl) {
+    countEl.textContent = `${archivedList.length} ${archivedList.length === 1 ? 'oculto' : 'ocultos'}`;
+  }
+
+  if (archivedList.length === 0) {
+    gridEl.innerHTML = '';
+    if (emptyEl) emptyEl.hidden = false;
+    return;
+  }
+
+  if (emptyEl) emptyEl.hidden = true;
+
+  const fragment = document.createDocumentFragment();
+  archivedList.forEach((p) => {
+    const cleanRef = String(p.ref || '').trim();
+    const card = document.createElement('article');
+    card.className = 'card is-archived-card';
+    card.dataset.archivedRef = cleanRef;
+
+    const imgSrc = resolveProductImage(p);
+    const formattedPrice = formatCOP(parsePriceCOP(p.price));
+    const soldOut = isProductOutOfStock(cleanRef);
+
+    card.innerHTML = `
+      <div class="card__media">
+        <img class="card__img" src="${imgSrc}" alt="${p.name}" loading="lazy">
+        <span class="card__archived-badge">Oculto del catálogo</span>
+        <span class="card__ref">REF: ${cleanRef}</span>
+      </div>
+      <div class="card__body">
+        <h3 class="card__name">${p.name}</h3>
+        <p class="card__desc">${p.desc}</p>
+        <p class="card__price">${formattedPrice}</p>
+        <small class="card__archived-meta">
+          Estado previo: ${soldOut ? 'Agotado' : 'Disponible'} · Foto conservada
+        </small>
+        <button
+          class="card__admin-restore"
+          type="button"
+          data-restore-product="${cleanRef}"
+        >
+          Restaurar al catálogo
+        </button>
+      </div>
+    `;
+    fragment.appendChild(card);
+  });
+
+  gridEl.innerHTML = '';
+  gridEl.appendChild(fragment);
+}
+
 function renderCatalogCards() {
   const grid = document.getElementById('catalogGrid');
   if (!grid) return;
@@ -628,7 +717,7 @@ function renderCatalogCards() {
     if (outOfStock) card.classList.add('is-sold-out');
 
     const deleteSeasonBtn = p.isSeason
-      ? `<button class="card__admin-delete" type="button" data-delete-season="${cleanRef}">Eliminar de temporada</button>`
+      ? `<button class="card__admin-delete" type="button" data-delete-season="${cleanRef}">Borrar de temporada</button>`
       : '';
 
     card.innerHTML = `
@@ -656,6 +745,9 @@ function renderCatalogCards() {
         <button class="card__admin-toggle" type="button" data-toggle-stock="${cleanRef}">
           ${outOfStock ? 'Marcar disponible' : 'Marcar agotado'}
         </button>
+        <button class="card__admin-hide" type="button" data-archive-product="${cleanRef}">
+          Quitar del catálogo
+        </button>
         ${deleteSeasonBtn}
       </div>
     `;
@@ -670,6 +762,7 @@ function renderCatalogCards() {
   bindFilterChips();
   applyCatalogFilters();
   syncCardsOutOfStockUI();
+  renderArchivedProductsSection();
 }
 
 function initCatalog() {
@@ -713,7 +806,7 @@ function initCatalog() {
 }
 
 function syncCardsOutOfStockUI() {
-  document.querySelectorAll('.card[data-ref]').forEach((card) => {
+  document.querySelectorAll('#catalogGrid .card[data-ref]').forEach((card) => {
     const ref = String(card.dataset.ref || '').trim();
     const out = isProductOutOfStock(ref);
     card.classList.toggle('is-sold-out', out);
@@ -754,6 +847,7 @@ function showAdminToast(message, isError = false) {
 
 function initStockAndAdmin() {
   const grid = document.getElementById('catalogGrid');
+  const archivedGrid = document.getElementById('adminArchivedGrid');
   const trigger = document.getElementById('adminTrigger');
   const modal = document.getElementById('adminModal');
   const backdrop = document.getElementById('adminModalBackdrop');
@@ -795,6 +889,7 @@ function initStockAndAdmin() {
   }
 
   syncSeasonFilterAndPlusBtn();
+  renderArchivedProductsSection();
 
   function hideSeasonPreview() {
     previewRequestId += 1;
@@ -935,12 +1030,28 @@ function initStockAndAdmin() {
           : [];
         outOfStockSet = new Set(cleanRefs);
         syncCardsOutOfStockUI();
+        renderArchivedProductsSection();
       });
     } else {
       setTimeout(attachStockListener, 150);
     }
   };
   attachStockListener();
+
+  const attachArchiveListener = () => {
+    if (typeof window.subscribeArchivedProducts === 'function') {
+      window.subscribeArchivedProducts((refs) => {
+        const cleanRefs = Array.isArray(refs)
+          ? refs.map((r) => String(r || '').trim()).filter(Boolean)
+          : [];
+        archivedSet = new Set(cleanRefs);
+        renderCatalogCards();
+      });
+    } else {
+      setTimeout(attachArchiveListener, 150);
+    }
+  };
+  attachArchiveListener();
 
   const attachSeasonListener = () => {
     if (typeof window.subscribeSeasonCatalog === 'function') {
@@ -1017,6 +1128,7 @@ function initStockAndAdmin() {
       if (passError) passError.hidden = true;
       closeAdminModal();
       syncSeasonFilterAndPlusBtn();
+      renderArchivedProductsSection();
       showAdminToast('Modo administrador activado');
     } catch {
       if (passError) {
@@ -1142,7 +1254,68 @@ function initStockAndAdmin() {
     }
   });
 
+  archivedGrid?.addEventListener('click', async (e) => {
+    const restoreBtn = e.target.closest('[data-restore-product]');
+    if (!restoreBtn) return;
+    if (!document.body.classList.contains('is-admin-mode')) return;
+
+    const ref = String(restoreBtn.dataset.restoreProduct || '').trim();
+    if (!ref) return;
+
+    restoreBtn.disabled = true;
+    restoreBtn.textContent = 'Restaurando...';
+
+    try {
+      let confirmedRefs = null;
+      if (typeof window.setProductArchived === 'function') {
+        confirmedRefs = await window.setProductArchived(ref, false);
+      }
+      if (Array.isArray(confirmedRefs)) {
+        archivedSet = new Set(confirmedRefs);
+      } else {
+        archivedSet.delete(ref);
+      }
+      renderCatalogCards();
+      showAdminToast(`${ref} restaurado al catálogo visible para todos`);
+    } catch (err) {
+      console.error('Error restaurando producto:', err);
+      showAdminToast('No se pudo restaurar el producto', true);
+      restoreBtn.disabled = false;
+      restoreBtn.textContent = 'Restaurar al catálogo';
+    }
+  });
+
   grid?.addEventListener('click', async (e) => {
+    const hideBtn = e.target.closest('[data-archive-product]');
+    if (hideBtn) {
+      if (!document.body.classList.contains('is-admin-mode')) return;
+      const ref = String(hideBtn.dataset.archiveProduct || '').trim();
+      if (!ref) return;
+
+      hideBtn.disabled = true;
+      hideBtn.textContent = 'Quitando...';
+
+      try {
+        let confirmedRefs = null;
+        if (typeof window.setProductArchived === 'function') {
+          confirmedRefs = await window.setProductArchived(ref, true);
+        }
+        if (Array.isArray(confirmedRefs)) {
+          archivedSet = new Set(confirmedRefs);
+        } else {
+          archivedSet.add(ref);
+        }
+        renderCatalogCards();
+        showAdminToast(`${ref} quitado del catálogo y guardado en Ocultos (solo admin)`);
+      } catch (err) {
+        console.error('Error quitando producto del catálogo:', err);
+        showAdminToast('No se pudo quitar el producto del catálogo', true);
+        hideBtn.disabled = false;
+        hideBtn.textContent = 'Quitar del catálogo';
+      }
+      return;
+    }
+
     const deleteBtn = e.target.closest('[data-delete-season]');
     if (deleteBtn) {
       if (!document.body.classList.contains('is-admin-mode')) return;
@@ -1156,6 +1329,7 @@ function initStockAndAdmin() {
           });
         }
         seasonState.items = nextItems;
+        archivedSet.delete(refToDelete);
         renderCatalogCards();
         showAdminToast(`${refToDelete} eliminada de temporada`);
       } catch (err) {
@@ -1204,6 +1378,7 @@ function initStockAndAdmin() {
     } finally {
       toggleBtn.disabled = false;
       syncCardsOutOfStockUI();
+      renderArchivedProductsSection();
     }
   });
 }

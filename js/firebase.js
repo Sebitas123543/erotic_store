@@ -26,7 +26,8 @@ const CLOUDINARY_UPLOAD_PRESET = 'temporada';
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
-let lastConfirmedRevision = 0;
+let lastConfirmedStockRevision = 0;
+let lastConfirmedArchiveRevision = 0;
 
 function sanitizeRefsList(rawRefs) {
   if (!Array.isArray(rawRefs)) return [];
@@ -41,12 +42,12 @@ function extractRevision(data) {
   return Number.isFinite(rev) ? rev : 0;
 }
 
-window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(callback) {
-  const stockDocRef = doc(db, 'inventario', 'agotados');
+function subscribeRefDoc(docPath, getLastRev, setLastRev, callback, errorLabel) {
+  const docRef = doc(db, 'inventario', docPath);
 
   const applySnapshot = (snap) => {
     if (!snap.exists()) {
-      if (lastConfirmedRevision === 0) {
+      if (getLastRev() === 0) {
         callback([]);
       }
       return;
@@ -55,26 +56,25 @@ window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(ca
     const data = snap.data() || {};
     const docRev = extractRevision(data);
 
-    // Si ya hicimos un cambio más reciente en esta pestaña y llega un dato viejo, lo ignoramos
-    if (lastConfirmedRevision > 0 && docRev > 0 && docRev < lastConfirmedRevision) {
+    if (getLastRev() > 0 && docRev > 0 && docRev < getLastRev()) {
       return;
     }
 
-    if (docRev > lastConfirmedRevision) {
-      lastConfirmedRevision = docRev;
+    if (docRev > getLastRev()) {
+      setLastRev(docRev);
     }
 
     callback(sanitizeRefsList(data.refs));
   };
 
-  getDoc(stockDocRef)
+  getDoc(docRef)
     .then(applySnapshot)
     .catch((err) => {
-      console.warn('Lectura inicial de agotados en espera de snapshot:', err);
+      console.warn(`Lectura inicial de ${errorLabel} en espera de snapshot:`, err);
     });
 
   return onSnapshot(
-    stockDocRef,
+    docRef,
     (snap) => {
       if (snap.metadata?.hasPendingWrites) {
         return;
@@ -82,25 +82,25 @@ window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(ca
       applySnapshot(snap);
     },
     (err) => {
-      console.error('Error leyendo inventario agotado en Firebase:', err);
+      console.error(`Error leyendo ${errorLabel} en Firebase:`, err);
     }
   );
-};
+}
 
-window.__firebaseSetProductOutOfStock = async function __firebaseSetProductOutOfStock(ref, isOutOfStock) {
+async function setRefDocMembership(docPath, ref, enabled, getLastRev, setLastRev, label) {
   const cleanRef = String(ref || '').trim();
   if (!cleanRef) {
     throw new Error('Referencia de producto inválida');
   }
 
-  const stockDocRef = doc(db, 'inventario', 'agotados');
-  const currentSnap = await getDoc(stockDocRef);
+  const docRef = doc(db, 'inventario', docPath);
+  const currentSnap = await getDoc(docRef);
   const currentData = currentSnap.exists() ? currentSnap.data() || {} : {};
   const currentRefs = new Set(sanitizeRefsList(currentData.refs));
-  const currentRev = Math.max(lastConfirmedRevision, extractRevision(currentData));
+  const currentRev = Math.max(getLastRev(), extractRevision(currentData));
   const nextRev = currentRev + 1;
 
-  if (isOutOfStock) {
+  if (enabled) {
     currentRefs.add(cleanRef);
   } else {
     currentRefs.delete(cleanRef);
@@ -109,7 +109,7 @@ window.__firebaseSetProductOutOfStock = async function __firebaseSetProductOutOf
   const nextRefsArray = Array.from(currentRefs);
 
   await setDoc(
-    stockDocRef,
+    docRef,
     {
       refs: nextRefsArray,
       revision: nextRev,
@@ -118,19 +118,62 @@ window.__firebaseSetProductOutOfStock = async function __firebaseSetProductOutOf
     { merge: true }
   );
 
-  const verifySnap = await getDoc(stockDocRef);
+  const verifySnap = await getDoc(docRef);
   const verifiedData = verifySnap.exists() ? verifySnap.data() || {} : {};
   const verifiedRefs = sanitizeRefsList(verifiedData.refs);
 
-  if (isOutOfStock && !verifiedRefs.includes(cleanRef)) {
-    throw new Error('No se confirmó el estado agotado en Firestore');
+  if (enabled && !verifiedRefs.includes(cleanRef)) {
+    throw new Error(`No se confirmó el estado en ${label}`);
   }
-  if (!isOutOfStock && verifiedRefs.includes(cleanRef)) {
-    throw new Error('No se confirmó la liberación de agotado en Firestore');
+  if (!enabled && verifiedRefs.includes(cleanRef)) {
+    throw new Error(`No se confirmó la reversión en ${label}`);
   }
 
-  lastConfirmedRevision = Math.max(nextRev, extractRevision(verifiedData));
+  const confirmedRev = Math.max(nextRev, extractRevision(verifiedData));
+  setLastRev(confirmedRev);
   return verifiedRefs;
+}
+
+window.__firebaseSubscribeOutOfStock = function __firebaseSubscribeOutOfStock(callback) {
+  return subscribeRefDoc(
+    'agotados',
+    () => lastConfirmedStockRevision,
+    (r) => { lastConfirmedStockRevision = r; },
+    callback,
+    'inventario agotado'
+  );
+};
+
+window.__firebaseSetProductOutOfStock = async function __firebaseSetProductOutOfStock(ref, isOutOfStock) {
+  return setRefDocMembership(
+    'agotados',
+    ref,
+    isOutOfStock,
+    () => lastConfirmedStockRevision,
+    (r) => { lastConfirmedStockRevision = r; },
+    'agotados'
+  );
+};
+
+window.__firebaseSubscribeArchivedProducts = function __firebaseSubscribeArchivedProducts(callback) {
+  return subscribeRefDoc(
+    'archivados',
+    () => lastConfirmedArchiveRevision,
+    (r) => { lastConfirmedArchiveRevision = r; },
+    callback,
+    'productos archivados'
+  );
+};
+
+window.__firebaseSetProductArchived = async function __firebaseSetProductArchived(ref, isArchived) {
+  return setRefDocMembership(
+    'archivados',
+    ref,
+    isArchived,
+    () => lastConfirmedArchiveRevision,
+    (r) => { lastConfirmedArchiveRevision = r; },
+    'archivados'
+  );
 };
 
 window.__firebaseLogOrder = async function __firebaseLogOrder(orderData) {

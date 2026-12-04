@@ -4,7 +4,7 @@
 
 const CART_STORAGE_KEY = 'erotic_lenceria_cart_v2';
 const DELIVERY_PREF_KEY = 'erotic_lenceria_delivery_pref_v1';
-const WHATSAPP_NUMBER = '573143160278';
+const WHATSAPP_NUMBER = '573132470756';
 
 let cartState = [];
 let shippingZoneChecked = false;

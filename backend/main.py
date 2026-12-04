@@ -27,6 +27,7 @@ DATA_FILE = Path(__file__).resolve().parent / "store_data.json"
 
 DEFAULT_STORE_DATA: Dict[str, Any] = {
     "out_of_stock": [],
+    "archived": [],
     "season": {
         "categoryLabel": "",
         "items": [],
@@ -42,6 +43,7 @@ def load_store_data() -> Dict[str, Any]:
     with DATA_FILE.open("r", encoding="utf-8") as f:
         data = json.load(f)
     data.setdefault("out_of_stock", [])
+    data.setdefault("archived", [])
     data.setdefault("season", {"categoryLabel": "", "items": []})
     data["season"].setdefault("categoryLabel", "")
     data["season"].setdefault("items", [])
@@ -61,8 +63,8 @@ def _firestore_doc_url(doc_path: str) -> str:
     )
 
 
-def fetch_firestore_out_of_stock() -> Optional[List[str]]:
-    url = _firestore_doc_url("inventario/agotados")
+def fetch_firestore_ref_list(doc_path: str) -> Optional[List[str]]:
+    url = _firestore_doc_url(doc_path)
     try:
         req = Request(url, headers={"Accept": "application/json"}, method="GET")
         with urlopen(req, timeout=6) as resp:
@@ -83,10 +85,10 @@ def fetch_firestore_out_of_stock() -> Optional[List[str]]:
         return None
 
 
-def save_firestore_out_of_stock(refs: List[str], revision: int) -> bool:
+def save_firestore_ref_list(doc_path: str, refs: List[str], revision: int) -> bool:
     clean_refs = sorted(set(str(r).strip() for r in refs if str(r).strip()))
     url = (
-        f"{_firestore_doc_url('inventario/agotados')}"
+        f"{_firestore_doc_url(doc_path)}"
         "?updateMask.fieldPaths=refs&updateMask.fieldPaths=revision"
     )
     body = {
@@ -115,6 +117,22 @@ def save_firestore_out_of_stock(refs: List[str], revision: int) -> bool:
         return False
 
 
+def fetch_firestore_out_of_stock() -> Optional[List[str]]:
+    return fetch_firestore_ref_list("inventario/agotados")
+
+
+def save_firestore_out_of_stock(refs: List[str], revision: int) -> bool:
+    return save_firestore_ref_list("inventario/agotados", refs, revision)
+
+
+def fetch_firestore_archived() -> Optional[List[str]]:
+    return fetch_firestore_ref_list("inventario/archivados")
+
+
+def save_firestore_archived(refs: List[str], revision: int) -> bool:
+    return save_firestore_ref_list("inventario/archivados", refs, revision)
+
+
 def verify_admin_token(authorization: Optional[str]) -> None:
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Falta el token de autenticación.")
@@ -130,6 +148,11 @@ class LoginRequest(BaseModel):
 class StockUpdateRequest(BaseModel):
     ref: str = Field(..., min_length=1, max_length=50)
     outOfStock: bool
+
+
+class ArchiveUpdateRequest(BaseModel):
+    ref: str = Field(..., min_length=1, max_length=50)
+    archived: bool
 
 
 class SeasonItem(BaseModel):
@@ -182,9 +205,15 @@ def get_catalog_state() -> Dict[str, Any]:
     fb_refs = fetch_firestore_out_of_stock()
     if fb_refs is not None:
         data["out_of_stock"] = fb_refs
-        save_store_data(data)
+
+    fb_archived = fetch_firestore_archived()
+    if fb_archived is not None:
+        data["archived"] = fb_archived
+
+    save_store_data(data)
     return {
         "outOfStock": data["out_of_stock"],
+        "archived": data["archived"],
         "season": data["season"],
     }
 
@@ -221,6 +250,33 @@ def update_stock(
     data["out_of_stock"] = next_refs
     save_store_data(data)
     return {"outOfStock": next_refs}
+
+
+@app.post("/api/admin/archive")
+def update_archive(
+    payload: ArchiveUpdateRequest,
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    verify_admin_token(authorization)
+    data = load_store_data()
+    fb_archived = fetch_firestore_archived()
+    base_refs = fb_archived if fb_archived is not None else data["archived"]
+
+    ref = payload.ref.strip()
+    arch_set = set(str(r).strip() for r in base_refs if str(r).strip())
+
+    if payload.archived:
+        arch_set.add(ref)
+    else:
+        arch_set.discard(ref)
+
+    next_refs = sorted(arch_set)
+    next_rev = int(datetime.now(timezone.utc).timestamp())
+    save_firestore_archived(next_refs, next_rev)
+
+    data["archived"] = next_refs
+    save_store_data(data)
+    return {"archived": next_refs}
 
 
 @app.put("/api/admin/season")
